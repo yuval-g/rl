@@ -1,11 +1,66 @@
 # Python-generated files
 __pycache__/
-*.py[oc]
+*.py[cod]
 build/
 dist/
 wheels/
-*.egg-info
+*.egg-info/
+.eggs/
 
 # Virtual environments
-.venv
+.venv/
+venv/
+
+# Local secrets (keep example files)
 .env
+.env.*
+!.env.example
+!.env.*.example
+
+# Test, lint, and type-check caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.tox/
+.nox/
+
+# Downloaded market data (keep data/catalog_builder.py)
+/data/catalog/
+/data/raw/
+/data/processed/
+
+# Training output and experiment tracking
+/checkpoints/
+/runs/
+/mlruns/
+/mlartifacts/
+/mlflow.db
+/wandb/
+*.pt
+*.pth
+*.ckpt
+
+# Logs
+logs/
+*.log
+
+# Local assistant tools and packaged skills
+/.agents/
+/.codex/
+/.gemini/
+/.geminiignore
+/.research/
+/*.skill
+
+# Editor and operating-system files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

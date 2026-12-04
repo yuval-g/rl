@@ -1,0 +1,170 @@
+name: rl-trading
+
+volumes:
+  catalog_data:
+  mlflow_data:
+  postgres_data:
+  checkpoints:
+
+networks:
+  rl_net:
+    driver: bridge
+
+services:
+
+  # ─── Database (MLflow Backend) ──────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mlflow
+      POSTGRES_PASSWORD: mlflow_password
+      POSTGRES_DB: mlflow
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - rl_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── MLflow Tracking Server ──────────────────────────────────────────────
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.1.0
+    ports:
+      - "5000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - mlflow_data:/mlflow
+    networks:
+      - rl_net
+    restart: unless-stopped
+    command: >
+      mlflow server
+        --host 0.0.0.0
+        --port 5000
+        --backend-store-uri postgresql://mlflow:mlflow_password@postgres:5432/mlflow
+        --default-artifact-root /mlflow/artifacts
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ─── Redis (NautilusTrader Cache) ────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    networks:
+      - rl_net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ─── Data Catalog Builder ────────────────────────────────────────────────
+  data-catalog:
+    build:
+      context: .
+      dockerfile: containers/Dockerfile.catalog
+    volumes:
+      - catalog_data:/app/data/catalog
+      - ./config.yaml:/app/config.yaml:ro
+    environment:
+      - BINANCE_API_KEY=${BINANCE_API_KEY}
+      - BINANCE_API_SECRET=${BINANCE_API_SECRET}
+    networks:
+      - rl_net
+    restart: "no"
+    command: python -m data.catalog_builder
+
+  # ─── Environment Container (CPU) ─────────────────────────────────────────
+  rl-env:
+    build:
+      context: .
+      dockerfile: containers/Dockerfile.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "5000:5000"
+    volumes:
+      - catalog_data:/app/data/catalog:ro
+      - checkpoints:/app/checkpoints
+      - ./config.yaml:/app/config.yaml:ro
+    environment:
+      - BINANCE_API_KEY=${BINANCE_API_KEY}
+      - BINANCE_API_SECRET=${BINANCE_API_SECRET}
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - REDIS_URI=redis://redis:6379
+      - MODE=${MODE:-backtest}
+    networks:
+      - rl_net
+    ipc: host
+    pids_limit: 20000
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - label=disable # Required for Podman device/volume access on some systems
+      - seccomp=unconfined
+    restart: unless-stopped
+    command: python main.py --mode ${MODE:-backtest}
+
+  # ─── Trainer Container (AMD GPU via ROCm) ────────────────────────────────
+  rl-trainer:
+    build:
+      context: .
+      dockerfile: containers/Dockerfile.trainer
+    depends_on:
+      rl-env:
+        condition: service_started
+      mlflow:
+        condition: service_healthy
+    volumes:
+      - checkpoints:/app/checkpoints
+      - ./config.yaml:/app/config.yaml:ro
+    environment:
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - PYTORCH_ROCM_ARCH=${PYTORCH_ROCM_ARCH:-gfx1100}
+      - HIP_VISIBLE_DEVICES=0
+      - AMD_VISIBLE_DEVICES=0
+      - RL_ENV_HOST=rl-env
+      - RL_ENV_PORT=5000
+    devices:
+      - /dev/kfd
+      - /dev/dri
+    group_add:
+      - video
+    ipc: host
+    pids_limit: 20000
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - label=disable # Required for Podman device/volume access on some systems
+      - seccomp=unconfined
+    healthcheck:
+      test: ["CMD", "rocm-smi", "--showuse"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    networks:
+      - rl_net
+    restart: unless-stopped
+    command: python -m torchrl_layer.trainer

@@ -1,0 +1,56 @@
+# RL Trading Platform — Unified Configuration
+
+project:
+  name: "rl_crypto_poc"
+  mode: "backtest"  # backtest | paper | testnet
+
+hardware:
+  device: "cuda"    # Must be "cuda" for AMD ROCm
+  dtype: "float32"
+  pytorch_rocm_arch: "gfx1100"
+
+binance:
+  symbols:
+    - "BTCUSDT-PERP"
+    - "ETHUSDT-PERP"
+  bar_interval: "1-MINUTE"
+  testnet: true
+
+swarm:
+  n_symbols: 2
+  seeds_per_symbol: 2
+  initial_cash: 10000.0
+  max_position_qty: 1.0  # Notional or units depending on instrument
+
+env:
+  warmup_bars: 55
+  feature_dim: 5         # Dim from TechnicalFeatureBuilder
+  action_mode: "discrete"
+  max_steps: 1440        # 1 day of 1-min bars
+
+bridge:
+  host: "127.0.0.1"      # Localhost for hybrid dev
+  port: 5000
+  timeout: 65.0
+
+ppo:
+  gamma: 0.99
+  gae_lambda: 0.95
+  clip_epsilon: 0.2
+  entropy_coef: 0.1
+  value_coef: 0.5
+  learning_rate: 0.0003
+  grad_clip: 0.5
+
+torchrl:
+  frames_per_batch: 4    # Matches mini-swarm size
+  replay_buffer_capacity: 500000
+  minibatch_size: 4
+  ppo_epochs: 4
+
+observability:
+  mlflow_tracking_uri: "http://127.0.0.1:5000" # Localhost for hybrid dev
+  mlflow_experiment_name: "rl_crypto_poc"
+  metric_log_interval_steps: 50
+  health_interval_seconds: 30
+  debug_agents: []       # List of {symbol_id: X, seed: Y}

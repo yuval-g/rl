@@ -1,0 +1,13 @@
+# AMD prebuilt base: ROCm + PyTorch + all HIP libraries pre-validated
+FROM rocm/pytorch:latest
+
+WORKDIR /app
+
+# Install project Python deps on top of the AMD base
+# Note: torch is already installed in the base image — do not reinstall
+COPY requirements.trainer.txt .
+RUN pip install --no-cache-dir -r requirements.trainer.txt
+
+COPY . .
+
+CMD ["python", "-m", "torchrl_layer.trainer"]
